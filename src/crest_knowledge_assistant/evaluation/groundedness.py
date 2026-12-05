@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import cast
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -7,7 +7,11 @@ from pydantic import BaseModel, Field
 
 
 class GroundednessResult(BaseModel):
-    score: Literal[0.0, 0.25, 0.5, 0.75, 1.0]
+    score: float = Field(
+        json_schema_extra={"enum": [0.0, 0.25, 0.5, 0.75, 1.0]},
+        description="Groundedness score.",
+    )
+
     explanation: str = Field(
         description="Explanation of the score, identifying unsupported claims."
     )
@@ -70,7 +74,7 @@ def groundedness_evaluator(
         ),
     ]
 
-    result = judge.invoke(messages)
+    result = cast(GroundednessResult, judge.invoke(messages))
 
     return Evaluation(
         name="groundedness",
