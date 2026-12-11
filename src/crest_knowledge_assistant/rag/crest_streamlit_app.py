@@ -57,6 +57,68 @@ def clean_history_message(text: str) -> str:
     return re.sub(r"\[\d+\]", "", text).strip()
 
 
+def submit_feedback(
+    message: dict,
+    widget_key: str,
+) -> None:
+    feedback = st.session_state[widget_key]
+
+    if feedback is None or message["feedback"] is not None:
+        return
+
+    trace_id = message.get("trace_id")
+
+    if not trace_id:
+        return
+
+    langfuse.create_score(
+        trace_id=trace_id,
+        name="user-feedback",
+        value=feedback,
+        data_type="BOOLEAN",
+        comment="Feedback submitted through the Streamlit UI",
+    )
+
+    message["feedback"] = feedback
+
+
+def render_feedback(message: dict) -> None:
+    trace_id = message.get("trace_id")
+
+    if not trace_id:
+        return
+
+    widget_key = f"feedback_{trace_id}"
+
+    st.feedback(
+        "thumbs",
+        key=widget_key,
+        disabled=message["feedback"] is not None,
+        on_change=submit_feedback,
+        args=(message, widget_key),
+    )
+
+    if message["feedback"] is not None:
+        st.caption("Thank you for your feedback.")
+
+
+def render_assistant_message(message: dict) -> None:
+    st.markdown(message["content"])
+
+    if "actual_route" in message:
+        st.caption(f"Route: {message['actual_route']}")
+
+    if "hits" in message:
+        with st.expander("Retrieved documents"):
+            for i, hit in enumerate(message["hits"], start=1):
+                st.markdown(
+                    f"**{i}. {hit.metadata['qualified_name']}** "
+                    f"— similarity `{hit.score:.4f}`"
+                )
+
+    render_feedback(message)
+
+
 st.set_page_config(
     page_title="CREST Knowledge Assistant",
     page_icon="💬",
@@ -108,7 +170,10 @@ with st.sidebar:
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+        if message["role"] == "assistant":
+            render_assistant_message(message)
+        else:
+            st.markdown(message["content"])
 
 if question := st.chat_input("Ask a question about CREST..."):
     st.session_state.messages.append({"role": "user", "content": question})
@@ -126,6 +191,8 @@ if question := st.chat_input("Ask a question about CREST..."):
                 name="crest-query",
                 input={"question": question},
             ) as trace:
+                trace_id = langfuse.get_current_trace_id()
+
                 with langfuse.start_as_current_observation(
                     as_type="span",
                     name="query-routing",
@@ -140,9 +207,14 @@ if question := st.chat_input("Ask a question about CREST..."):
                 actual_route = routed_query.pipeline
 
                 if routed_query.pipeline == "structural":
-                    answer, hits = get_struct_pipeline().answer(
-                        routed_query.structural_query
-                    )
+                    structural_query = routed_query.structural_query
+
+                    if structural_query is None:
+                        raise ValueError(
+                            "Structural route selected without a structural query"
+                        )
+
+                    answer, hits = get_struct_pipeline().answer(structural_query)
 
                     if not hits:
                         actual_route = "semantic"
@@ -178,7 +250,17 @@ if question := st.chat_input("Ask a question about CREST..."):
         else:
             st.markdown(answer)
             st.session_state.last_hits = hits
-            st.session_state.messages.append({"role": "assistant", "content": answer})
+
+            assistant_message = {
+                "role": "assistant",
+                "content": answer,
+                "trace_id": trace_id,
+                "feedback": None,
+                "actual_route": actual_route,
+                "hits": hits,
+            }
+
+            st.session_state.messages.append(assistant_message)
 
             if actual_route == "semantic":
                 st.session_state.rag_history.extend(
@@ -191,11 +273,4 @@ if question := st.chat_input("Ask a question about CREST..."):
                     ]
                 )
 
-            st.caption(f"Route: {actual_route}")
-
-            with st.expander("Retrieved documents"):
-                for i, hit in enumerate(hits, start=1):
-                    st.markdown(
-                        f"**{i}. {hit.metadata['qualified_name']}** "
-                        f"— similarity `{hit.score:.4f}`"
-                    )
+            render_assistant_message(assistant_message)
