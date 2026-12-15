@@ -7,10 +7,11 @@ Run from the project root with:
 import hmac
 import os
 import re
+import uuid
 
 import streamlit as st
 from dotenv import load_dotenv
-from langfuse import get_client
+from langfuse import get_client, propagate_attributes
 
 from crest_knowledge_assistant.rag.rag_pipeline import RAGPipeline
 from crest_knowledge_assistant.structural.query_router import QueryRouter
@@ -149,6 +150,9 @@ if "messages" not in st.session_state:
 if "rag_history" not in st.session_state:
     st.session_state.rag_history = []
 
+if "session_id" not in st.session_state:
+    st.session_state.session_id = str(uuid.uuid4())
+
 st.title("CREST Knowledge Assistant")
 st.caption("Ask questions about the CREST software project.")
 
@@ -186,11 +190,16 @@ if question := st.chat_input("Ask a question about CREST..."):
         st.spinner("Searching CREST and preparing an answer..."),
     ):
         try:
-            with langfuse.start_as_current_observation(
-                as_type="span",
-                name="crest-query",
-                input={"question": question},
-            ) as trace:
+            with (
+                langfuse.start_as_current_observation(
+                    as_type="span",
+                    name="crest-query",
+                    input={"question": question},
+                ) as trace,
+                propagate_attributes(
+                    session_id=st.session_state.session_id,
+                ),
+            ):
                 trace_id = langfuse.get_current_trace_id()
 
                 with langfuse.start_as_current_observation(
@@ -248,7 +257,6 @@ if question := st.chat_input("Ask a question about CREST..."):
             st.error(f"The assistant could not answer: {exc}")
 
         else:
-            st.markdown(answer)
             st.session_state.last_hits = hits
 
             assistant_message = {
