@@ -20,6 +20,8 @@ from crest_knowledge_assistant.structural.structural_pipeline import StructPipel
 load_dotenv()  # Load environment variables from .env file
 langfuse = get_client()
 
+APP_ENVIRONMENT = os.getenv("APP_ENVIRONMENT", "development")
+
 
 def check_password() -> None:
     expected_password = os.getenv("APP_PASSWORD")
@@ -198,6 +200,11 @@ if question := st.chat_input("Ask a question about CREST..."):
                 ) as trace,
                 propagate_attributes(
                     session_id=st.session_state.session_id,
+                    metadata={
+                        "app_environment": APP_ENVIRONMENT,
+                        "configured_top_k": str(top_k),
+                        "max_history_turns": str(MAX_HISTORY_TURNS),
+                    },
                 ),
             ):
                 trace_id = langfuse.get_current_trace_id()
@@ -250,6 +257,7 @@ if question := st.chat_input("Ask a question about CREST..."):
                         "selected_route": routed_query.pipeline,
                         "actual_route": actual_route,
                         "fallback_used": routed_query.pipeline != actual_route,
+                        "hit_count": len(hits),
                     },
                 )
 

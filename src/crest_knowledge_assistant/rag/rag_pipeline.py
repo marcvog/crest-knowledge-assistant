@@ -109,6 +109,13 @@ class RAGPipeline:
             as_type="span",
             name="semantic-retrieval",
             input={"question": question, "top_k": top_k},
+            metadata={
+                "embedding_provider": self.embedder.provider,
+                "embedding_model": self.embedder.model,
+                "embedding_dimensions": self.embedder.dimensions,
+                "collection_name": self.vector_store.collection_name,
+                "vector_dimensions": self.vector_store.vector_dimension,
+            },
         ) as retrieval_span:
             hits = self.retrieve(question, top_k)
 

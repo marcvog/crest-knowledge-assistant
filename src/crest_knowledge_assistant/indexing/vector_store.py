@@ -65,7 +65,7 @@ class VectorStore:
         schema.add_field(
             field_name="vector",
             datatype=DataType.FLOAT_VECTOR,
-            dim=1536,
+            dim=self.vector_dimension,
         )
 
         schema.add_field(
