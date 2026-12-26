@@ -36,3 +36,7 @@ db/
 performance/results/
 
 .benchmarks/
+
+/index/
+/documents/
+/version/

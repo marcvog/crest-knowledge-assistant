@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from crest_knowledge_assistant.models.extraction_version import ExtractionVersion
 from crest_knowledge_assistant.models.index_document import IndexDocument
 from crest_knowledge_assistant.models.index_version import IndexVersion
 from crest_knowledge_assistant.models.semantic_entity import SemanticEntity
@@ -16,6 +17,7 @@ INDEX_DIR = PROJECT_ROOT / "index"
 DOCUMENT_DIR = PROJECT_ROOT / "documents"
 
 VERSION_STORE = VERSION_DIR / "index_versions.json"
+EXTRACTION_VERSION_STORE = VERSION_DIR / "extraction_version.json"
 ENTITY_STORE = INDEX_DIR / "semantic_entities.jsonl"
 DOCUMENT_STORE = DOCUMENT_DIR / "index_documents.json"
 
@@ -28,11 +30,37 @@ class IndexStore:
         self.document_path = document_path
 
     def save_version(self, version: IndexVersion) -> None:
+        VERSION_DIR.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
         with VERSION_STORE.open("w", encoding="utf-8") as file:
             json.dump(version.to_dict(), file)
             file.write("\n")
 
+    def save_extraction_version(self, version: ExtractionVersion) -> None:
+        VERSION_DIR.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+        with EXTRACTION_VERSION_STORE.open("w", encoding="utf-8") as file:
+            json.dump(version.to_dict(), file, indent=4)
+            file.write("\n")
+
+    def load_extraction_version(self) -> ExtractionVersion:
+        with EXTRACTION_VERSION_STORE.open("r", encoding="utf-8") as file:
+            data = json.load(file)
+
+        return ExtractionVersion.from_dict(data)
+
+    def invalidate_extraction_version(self) -> None:
+        EXTRACTION_VERSION_STORE.unlink(missing_ok=True)
+
     def save_entities(self, entities: list[SemanticEntity]) -> None:
+        INDEX_DIR.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
         with self.entity_path.open("w", encoding="utf-8") as file:
             for entity in entities:
                 json.dump(entity.to_dict(), file)
@@ -48,6 +76,10 @@ class IndexStore:
         return entities
 
     def save_documents(self, documents: list[IndexDocument]) -> None:
+        DOCUMENT_DIR.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
         with self.document_path.open("w", encoding="utf-8") as file:
             for document in documents:
                 json.dump(document.to_dict(), file)

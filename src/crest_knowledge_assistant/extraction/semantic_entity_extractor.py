@@ -4,16 +4,20 @@ from pathlib import Path
 from uuid import uuid4
 
 import tree_sitter_cpp
-from git import Repo
 from tree_sitter import Language, Parser
 
-from crest_knowledge_assistant.file_utils import get_file_paths
+from crest_knowledge_assistant.file_utils import (
+    clear_generated_files,
+    compute_artifact_checksum,
+    get_file_paths,
+)
+from crest_knowledge_assistant.git_utils import get_git_state
 from crest_knowledge_assistant.indexing.index_store import (
     INDEX_DIR,
     PROJECT_ROOT,
     IndexStore,
 )
-from crest_knowledge_assistant.models.index_version import IndexVersion
+from crest_knowledge_assistant.models.extraction_version import ExtractionVersion
 from crest_knowledge_assistant.models.semantic_entity import EntityKind, SemanticEntity
 
 DATA_DIR = PROJECT_ROOT / "data"
@@ -81,11 +85,6 @@ def print_node(node):
     print(f"Node start line: {node.start_point[0] + 1}")
     print(f"Node end line: {node.end_point[0] + 1}")
     print(f"Node text: {node.text.decode('utf-8')}")
-
-
-def get_git_reference(project_root: Path) -> str:
-    repo = Repo(project_root)
-    return repo.head.commit.hexsha
 
 
 class EntityExtractor:
@@ -722,38 +721,68 @@ class EntityExtractor:
 
 def main():
 
+    source_git_reference, source_git_dirty = get_git_state(DATA_DIR / "CrestApi")
+
+    extractor_git_reference, extractor_git_dirty = get_git_state(
+        PROJECT_ROOT,
+        ignore_submodules=True,
+    )
+
     file_paths: list[Path] = [
         file_path
         for file_path in get_file_paths(DATA_DIR / "CrestApi")
         if file_path.suffix in {".cxx", ".h"}
     ]
-    # file_paths = [Path(DATA_DIR / "CrestApi" / "test" / "CrestApi_test.cxx")]
-    # file_paths = [Path(DATA_DIR / "CrestApi" / "src" / "StringUtils.cxx")]
+
+    if not file_paths:
+        raise RuntimeError("No CREST source files found.")
 
     print(file_paths)
 
     language = Language(tree_sitter_cpp.language())
     parser = LanguageParser(language)
 
+    # Invalidate the previous extraction.
+    store = IndexStore()
+    store.invalidate_extraction_version()
+
+    # Remove previously generated artifacts.
+    clear_generated_files(
+        INDEX_DIR,
+        pattern="*.jsonl",
+    )
+
     entity_count = 0
+
     for path in file_paths:
         tree = parser.parse(path.read_bytes())
         print(tree.root_node.type)
+
         extractor = EntityExtractor(path)
         extractor.walk(tree.root_node)
+
         entity_count += len(extractor.entities)
         extractor.store.save_entities(extractor.entities)
 
     print(f"Total entities extracted: {entity_count}")
-    index_version = IndexVersion(
-        version_id=str(uuid4()),
-        source_git_reference=get_git_reference(DATA_DIR / "CrestApi"),
-        application_git_reference=get_git_reference(PROJECT_ROOT),
-        indexing_date=datetime.now(UTC).isoformat(),
-        entity_count=entity_count,
+
+    entities_collection_sha256 = compute_artifact_checksum(
+        INDEX_DIR.rglob("*.jsonl"),
+        base_dir=INDEX_DIR,
     )
 
-    extractor.store.save_version(index_version)
+    extraction_version = ExtractionVersion(
+        extraction_id=str(uuid4()),
+        source_git_reference=source_git_reference,
+        extractor_git_reference=extractor_git_reference,
+        extraction_date=datetime.now(UTC).isoformat(),
+        entity_count=entity_count,
+        source_git_dirty=source_git_dirty,
+        extractor_git_dirty=extractor_git_dirty,
+        entities_collection_sha256=entities_collection_sha256,
+    )
+
+    store.save_extraction_version(extraction_version)
 
 
 if __name__ == "__main__":
