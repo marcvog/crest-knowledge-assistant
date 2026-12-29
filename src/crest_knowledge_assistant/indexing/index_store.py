@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from crest_knowledge_assistant.models.document_version import DocumentVersion
 from crest_knowledge_assistant.models.extraction_version import ExtractionVersion
 from crest_knowledge_assistant.models.index_document import IndexDocument
 from crest_knowledge_assistant.models.index_version import IndexVersion
@@ -18,6 +19,7 @@ DOCUMENT_DIR = PROJECT_ROOT / "documents"
 
 VERSION_STORE = VERSION_DIR / "index_versions.json"
 EXTRACTION_VERSION_STORE = VERSION_DIR / "extraction_version.json"
+DOCUMENT_VERSION_STORE = VERSION_DIR / "document_version.json"
 ENTITY_STORE = INDEX_DIR / "semantic_entities.jsonl"
 DOCUMENT_STORE = DOCUMENT_DIR / "index_documents.json"
 
@@ -55,6 +57,24 @@ class IndexStore:
 
     def invalidate_extraction_version(self) -> None:
         EXTRACTION_VERSION_STORE.unlink(missing_ok=True)
+
+    def save_document_version(self, version: DocumentVersion) -> None:
+        VERSION_DIR.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+        with DOCUMENT_VERSION_STORE.open("w", encoding="utf-8") as file:
+            json.dump(version.to_dict(), file, indent=4)
+            file.write("\n")
+
+    def load_document_version(self) -> DocumentVersion:
+        with DOCUMENT_VERSION_STORE.open("r", encoding="utf-8") as file:
+            data = json.load(file)
+
+        return DocumentVersion.from_dict(data)
+
+    def invalidate_document_version(self) -> None:
+        DOCUMENT_VERSION_STORE.unlink(missing_ok=True)
 
     def save_entities(self, entities: list[SemanticEntity]) -> None:
         INDEX_DIR.mkdir(

@@ -1,4 +1,4 @@
-from crest_knowledge_assistant.file_utils import get_file_paths
+from crest_knowledge_assistant.file_utils import compute_artifact_checksum
 from crest_knowledge_assistant.indexing.index_store import (
     DOCUMENT_DIR,
     INDEX_DIR,
@@ -71,16 +71,40 @@ class DocumentBuilder:
 def main() -> None:
 
     builder = DocumentBuilder()
-    file_paths = get_file_paths(INDEX_DIR)
+
+    extraction_version = builder.store.load_extraction_version()
+
+    file_paths = sorted(path for path in INDEX_DIR.rglob("*.jsonl") if path.is_file())
+
+    if not file_paths:
+        raise RuntimeError("No semantic entity files found.")
+
+    actual_checksum = compute_artifact_checksum(
+        file_paths,
+        base_dir=INDEX_DIR,
+    )
+
+    if actual_checksum != extraction_version.entities_collection_sha256:
+        raise RuntimeError(
+            "Semantic entity collection checksum mismatch.\n"
+            f"Expected: {extraction_version.entities_collection_sha256}\n"
+            f"Actual:   {actual_checksum}"
+        )
+
+    print("Semantic entity collection checksum verified.")
+    print(f"Extraction ID: {extraction_version.extraction_id}")
+    print(f"Semantic entity files: {len(file_paths)}")
 
     for path in file_paths:
         builder.store.entity_path = path
         builder.semantic_entities = builder.store.load_entities()
+
         for entity in builder.semantic_entities:
             document = builder.build(entity)
             builder.index_documents.append(document)
 
         builder.store.document_path = DOCUMENT_DIR / f"{path.stem}_index_documents.json"
+
         builder.store.save_documents(builder.index_documents)
         builder.clear()
 
