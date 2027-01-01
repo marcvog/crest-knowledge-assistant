@@ -85,6 +85,7 @@ def print_node(node):
     print(f"Node start line: {node.start_point[0] + 1}")
     print(f"Node end line: {node.end_point[0] + 1}")
     print(f"Node text: {node.text.decode('utf-8')}")
+    print("-----end of node description--------")
 
 
 class EntityExtractor:
@@ -106,6 +107,31 @@ class EntityExtractor:
             return "::".join(self.namespace_stack)
         return None
 
+    def extract_namespace_parts(self, node) -> list[str]:
+        """
+        Extracts individual namespace components from a namespace
+        name node.
+        """
+        if node is None:
+            return ["<anonymous>"]
+
+        if node.type == "namespace_identifier":
+            return [node.text.decode("utf-8")]
+
+        if node.type == "nested_namespace_specifier":
+            parts = []
+
+            for child in node.named_children:
+                if child.type in {
+                    "namespace_identifier",
+                    "nested_namespace_specifier",
+                }:
+                    parts.extend(self.extract_namespace_parts(child))
+
+            return parts
+
+        raise ValueError(f"Unsupported namespace node type: {node.type}")
+
     def extract_name(self, node):
         """
         Extracts the name of a method from a qualified_identifier node.
@@ -114,7 +140,11 @@ class EntityExtractor:
             name_node = node.child_by_field_name("name")
             if name_node.type == "qualified_identifier":
                 return self.extract_name(name_node)
-            elif name_node.type in {"identifier", "destructor_name"}:
+            elif name_node.type in {
+                "identifier",
+                "destructor_name",
+                "operator_name",
+            }:
                 return name_node.text.decode()
         return None
 
@@ -133,7 +163,11 @@ class EntityExtractor:
                 name_node = node.child_by_field_name("name")
                 if name_node.type == "qualified_identifier":
                     return scope + "::" + self.extract_qualified_name(name_node)
-                elif name_node.type in {"identifier", "destructor_name"}:
+                elif name_node.type in {
+                    "identifier",
+                    "destructor_name",
+                    "operator_name",
+                }:
                     return f"{scope}::{name_node.text.decode()}"
         return None
 
@@ -181,7 +215,7 @@ class EntityExtractor:
 
     def process_node(self, node, path):
 
-        print_node(node)
+        # print_node(node)
 
         if node.type == "function_definition":
             entity = self.process_function_node(node, path)
@@ -364,6 +398,8 @@ class EntityExtractor:
                 else None
             )
             print(f"Class name: {name}")
+            print(f"Namespace stack: {self.namespace_stack}")
+            print(f"Class stack: {self.class_stack}")
             # self.print_base_class(node) # identify the base class if any
             parts = []
             parts.extend(self.namespace_stack)
@@ -641,27 +677,29 @@ class EntityExtractor:
     def walk(self, node, level=0):  # noqa: C901
 
         entity = None
+        print("##############################")
+        print(f"Processing node at level {level}")
         print("  " * level + node.type)
-        # print_node(node)
+        print_node(node)
 
         if node.type == "namespace_definition":
             name_node = node.child_by_field_name("name")
-            if name_node:
-                if name_node.type == "namespace_identifier":
-                    namespace = name_node.text.decode()
-                else:
-                    namespace = None
-            else:
-                namespace = "<anonymous>"
 
-            print(f"Namespace Identifier text: {namespace}")
-            self.namespace_stack.append(namespace)
+            namespace_parts = self.extract_namespace_parts(name_node)
 
-            for child in node.children:
-                self.walk(child)
+            print(f"Namespace parts: {namespace_parts}")
 
-            print("  " * level + f"Exiting namespace: {namespace}")
-            self.namespace_stack.pop()
+            self.namespace_stack.extend(namespace_parts)
+
+            try:
+                for child in node.children:
+                    self.walk(child, level=level + 1)
+            finally:
+                for _ in namespace_parts:
+                    self.namespace_stack.pop()
+
+            print("  " * level + f"Exiting namespace: {'::'.join(namespace_parts)}")
+
             return
 
         if node.type == "class_specifier":
@@ -679,7 +717,7 @@ class EntityExtractor:
                 self.class_stack.append(name)
 
                 for child in node.children:
-                    self.walk(child)
+                    self.walk(child, level=level + 1)
 
                 print("  " * level + f"Exiting class: {name}")
                 self.class_stack.pop()
@@ -705,7 +743,7 @@ class EntityExtractor:
                 self.struct_stack.append(name)
 
                 for child in node.children:
-                    self.walk(child)
+                    self.walk(child, level=level + 1)
 
                 print("  " * level + f"Exiting struct: {name}")
                 self.struct_stack.pop()
@@ -716,7 +754,7 @@ class EntityExtractor:
             self.entities.append(entity)
 
         for child in node.children:
-            self.walk(child)
+            self.walk(child, level=level + 1)
 
 
 def main():
@@ -755,6 +793,7 @@ def main():
     entity_count = 0
 
     for path in file_paths:
+        print(f"Processing file: {path}")
         tree = parser.parse(path.read_bytes())
         print(tree.root_node.type)
 
